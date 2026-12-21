@@ -1,0 +1,55 @@
+import 'package:material_ui/material_ui.dart';
+
+import '../features/playback/presentation/pages/player_page.dart';
+import '../features/playback/presentation/pages/search_page.dart';
+import '../features/settings/presentation/pages/settings_page.dart';
+import 'theme/dark_theme.dart';
+
+class YtmAutoMixApp extends StatefulWidget {
+  const YtmAutoMixApp({super.key});
+
+  @override
+  State<YtmAutoMixApp> createState() => _YtmAutoMixAppState();
+}
+
+class _YtmAutoMixAppState extends State<YtmAutoMixApp> {
+  int _tabIndex = 0;
+
+  @override
+  Widget build(BuildContext context) {
+    final pages = <Widget>[
+      const PlayerPage(),
+      SearchPage(onTrackStarted: () => setState(() => _tabIndex = 0)),
+      const SettingsPage(),
+    ];
+
+    return MaterialApp(
+      title: 'YTM AutoMix',
+      debugShowCheckedModeBanner: false,
+      theme: buildMinimalDarkTheme(),
+      home: Scaffold(
+        appBar: AppBar(title: const Text('YTM AutoMix')),
+        body: IndexedStack(index: _tabIndex, children: pages),
+        bottomNavigationBar: NavigationBar(
+          selectedIndex: _tabIndex,
+          onDestinationSelected: (i) => setState(() => _tabIndex = i),
+          destinations: const <NavigationDestination>[
+            NavigationDestination(
+              icon: Icon(Icons.play_circle_outline),
+              selectedIcon: Icon(Icons.play_circle_filled),
+              label: 'Player',
+            ),
+            NavigationDestination(
+              icon: Icon(Icons.search_rounded),
+              label: 'Search',
+            ),
+            NavigationDestination(
+              icon: Icon(Icons.tune_rounded),
+              label: 'Settings',
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}

@@ -1,0 +1,11 @@
+import '../entities/audio_stream_info.dart';
+import '../entities/track.dart';
+
+abstract interface class AudioSourceRepository {
+  Future<List<Track>> searchTracks(String query);
+
+  Future<AudioStreamInfo> resolveAudioStream(
+    String videoId, {
+    required bool requireIosCompatibleCodec,
+  });
+}
