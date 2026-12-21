@@ -1,0 +1,111 @@
+name: Flutter CI & Build (iPad Ready)
+
+on:
+  push:
+    branches: [ main, develop ]
+  pull_request:
+    branches: [ main, develop ]
+  workflow_dispatch:
+    inputs:
+      build_android:
+        description: 'Build Android Debug APK'
+        required: true
+        default: true
+        type: boolean
+      build_ios_unsigned:
+        description: 'Build iOS Unsigned IPA (for SideStore / AltStore)'
+        required: true
+        default: false
+        type: boolean
+
+jobs:
+  analyze_and_test:
+    name: Analyze & Unit Tests
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+
+      - name: Install dependencies
+        run: flutter pub get
+
+      - name: Run static analysis
+        run: flutter analyze --fatal-infos
+
+      - name: Run unit tests
+        run: flutter test --reporter expanded
+
+  build_android:
+    name: Build Android APK
+    needs: analyze_and_test
+    if: github.event_name != 'workflow_dispatch' || inputs.build_android == true
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+
+      - name: Install dependencies
+        run: flutter pub get
+
+      - name: Build Debug APK
+        run: flutter build apk --debug
+
+      - name: Upload Android APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ytm-automix-android-debug
+          path: build/app/outputs/flutter-apk/app-debug.apk
+          retention-days: 14
+
+  build_ios_unsigned:
+    name: Build iOS Unsigned IPA
+    needs: analyze_and_test
+    if: github.event_name == 'workflow_dispatch' && inputs.build_ios_unsigned == true
+    runs-on: macos-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+
+      - name: Install dependencies
+        run: flutter pub get
+
+      - name: Build iOS Release (No Codesign)
+        run: flutter build ios --release --no-codesign
+
+      - name: Package Unsigned IPA
+        run: |
+          mkdir -p build/ios/ipa/Payload
+          cp -r build/ios/iphoneos/Runner.app build/ios/ipa/Payload/
+          cd build/ios/ipa
+          zip -r -y ytm-automix-ios-unsigned.ipa Payload
+
+      - name: Upload iOS Unsigned IPA artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ytm-automix-ios-unsigned
+          path: build/ios/ipa/ytm-automix-ios-unsigned.ipa
+          retention-days: 14
