@@ -77,7 +77,12 @@ class JustAudioDeckAdapter implements DeckPlayerAdapter {
     Map<String, String>? headers,
     Duration? initialPosition,
   }) {
-    final source = AudioSource.uri(url, headers: headers);
+    final source = url.isScheme('file')
+        ? AudioSource.file(url.toFilePath())
+        : AudioSource.uri(
+            url,
+            headers: (headers == null || headers.isEmpty) ? null : headers,
+          );
     return _player.setAudioSource(source, initialPosition: initialPosition);
   }
 

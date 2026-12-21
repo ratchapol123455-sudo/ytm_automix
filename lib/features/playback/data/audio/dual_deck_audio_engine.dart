@@ -292,6 +292,9 @@ class DualDeckAudioEngine {
     final streamInfo = await _resolveStreamWithRetry(track.videoId);
     final cues = await cuesFuture;
 
+    if (slot.track?.videoId != track.videoId) {
+      return;
+    }
     if (streamInfo == null) {
       slot.state = DeckState.idle;
       _emitSnapshot();
@@ -301,8 +304,19 @@ class DualDeckAudioEngine {
     slot.streamInfo = streamInfo;
     slot.cues = cues;
     slot.seekPoint = Duration.zero;
-    await slot.player.setUrl(streamInfo.url, headers: streamInfo.headers);
-    await slot.player.setVolume(1.0);
+    try {
+      await slot.player.setUrl(streamInfo.url, headers: streamInfo.headers);
+      if (slot.track?.videoId != track.videoId) {
+        return;
+      }
+      await slot.player.setVolume(1.0);
+    } catch (_) {
+      if (slot.track?.videoId == track.videoId) {
+        slot.state = DeckState.idle;
+        _emitSnapshot();
+      }
+      return;
+    }
     slot.state = DeckState.ready;
     _recomputeActivePlan();
 
