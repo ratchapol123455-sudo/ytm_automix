@@ -53,15 +53,19 @@ Future<void> main() async {
   );
   await engine.init();
 
-  await AudioService.init(
-    builder: () => AutoMixAudioHandler(engine: engine),
-    config: const AudioServiceConfig(
-      androidNotificationChannelId: 'com.example.ytm_automix.audio',
-      androidNotificationChannelName: 'YTM AutoMix Playback',
-      androidNotificationOngoing: true,
-      androidStopForegroundOnPause: true,
-    ),
-  );
+  try {
+    await AudioService.init(
+      builder: () => AutoMixAudioHandler(engine: engine),
+      config: const AudioServiceConfig(
+        androidNotificationChannelId: 'com.example.ytm_automix.audio',
+        androidNotificationChannelName: 'YTM AutoMix Playback',
+        androidNotificationOngoing: true,
+        androidStopForegroundOnPause: true,
+      ),
+    ).timeout(const Duration(seconds: 5));
+  } catch (e, st) {
+    debugPrint('AudioService.init skipped: $e\n$st');
+  }
 
   runApp(
     ProviderScope(
