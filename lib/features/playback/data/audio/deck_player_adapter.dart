@@ -35,7 +35,7 @@ class JustAudioDeckAdapter implements DeckPlayerAdapter {
           handleInterruptions: false,
           androidApplyAudioAttributes: false,
           handleAudioSessionActivation: false,
-          useProxyForRequestHeaders: false,
+          useProxyForRequestHeaders: true,
         ) {
     _completedSub = _player.processingStateStream.listen((state) {
       if (state == ProcessingState.completed) {

@@ -9,6 +9,7 @@ import '../../../settings/domain/entities/automix_settings.dart';
 import '../../domain/entities/audio_stream_info.dart';
 import '../../domain/entities/track.dart';
 import '../../domain/repositories/audio_source_repository.dart';
+import '../../domain/repositories/webview_audio_extractor.dart';
 
 class _InnertubeAudioFormat {
   const _InnertubeAudioFormat({
@@ -31,6 +32,7 @@ class YouTubeAudioSourceRepository implements AudioSourceRepository {
     YoutubeExplode? yt,
     http.Client? httpClient,
     this.cacheDirectory,
+    this.webViewExtractor,
   })  : yt = yt ?? YoutubeExplode(),
         _http = httpClient ?? http.Client(),
         _ownsHttp = httpClient == null;
@@ -46,6 +48,7 @@ class YouTubeAudioSourceRepository implements AudioSourceRepository {
   final http.Client _http;
   final bool _ownsHttp;
   final Directory? cacheDirectory;
+  final WebViewAudioExtractor? webViewExtractor;
 
   @override
   Future<List<Track>> searchTracks(String query) async {
@@ -134,7 +137,23 @@ class YouTubeAudioSourceRepository implements AudioSourceRepository {
   }) async {
     final errors = <String>[];
 
-    // 1. Primary (late-2026 working tokenless InnerTube clients):
+    // 0. Primary on iOS/Android: real in-app WKWebView / WebView extractor
+    //    (shares the user's YouTube login cookies & runs YouTube's own JS).
+    if (webViewExtractor != null) {
+      try {
+        return await webViewExtractor!.extractAudioStream(
+          videoId,
+          requireIosCompatibleCodec: requireIosCompatibleCodec,
+          quality: quality,
+        );
+      } on YouTubeLoginRequiredException {
+        rethrow;
+      } catch (e) {
+        errors.add('WebView: $e');
+      }
+    }
+
+    // 1. Fallback (direct InnerTube clients):
     //    VISIONOS (id 101) and IOS_PRODUCER (id 92) return plain M4A/AAC URLs
     //    and native HLS manifests that AVPlayer & ExoPlayer stream directly.
     final profiles = <Map<String, dynamic>>[

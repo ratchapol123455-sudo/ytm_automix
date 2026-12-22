@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:http/http.dart' as http;
 
+import '../../features/audio_source/data/datasources/youtube_webview_extractor.dart';
 import '../../features/audio_source/data/repositories/proxy_audio_source_repository.dart';
 import '../../features/audio_source/data/repositories/youtube_audio_source_repository.dart';
 import '../../features/audio_source/domain/entities/track.dart';
@@ -33,6 +34,9 @@ final httpClientProvider = Provider<http.Client>((ref) {
   return client;
 });
 
+final webViewAudioExtractorProvider =
+    Provider<YouTubeWebViewExtractor?>((ref) => null);
+
 final audioSourceRepositoryProvider = Provider<AudioSourceRepository>((ref) {
   if (kAudioProxyBaseUrl.isNotEmpty) {
     return ProxyAudioSourceRepository(
@@ -40,7 +44,10 @@ final audioSourceRepositoryProvider = Provider<AudioSourceRepository>((ref) {
       client: ref.watch(httpClientProvider),
     );
   }
-  final repo = YouTubeAudioSourceRepository();
+  final repo = YouTubeAudioSourceRepository(
+    httpClient: ref.watch(httpClientProvider),
+    webViewExtractor: ref.watch(webViewAudioExtractorProvider),
+  );
   ref.onDispose(repo.dispose);
   return repo;
 });

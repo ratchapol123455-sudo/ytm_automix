@@ -1,7 +1,9 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:webview_flutter/webview_flutter.dart';
 
 import '../../../../app/di/providers.dart';
+import '../../../audio_source/presentation/pages/youtube_login_page.dart';
 import '../../domain/entities/automix_settings.dart';
 
 class SettingsPage extends ConsumerWidget {
@@ -15,6 +17,58 @@ class SettingsPage extends ConsumerWidget {
     return ListView(
       padding: const EdgeInsets.all(16),
       children: <Widget>[
+        Text(
+          'บัญชี YouTube (สำหรับเล่นเสียง)',
+          style: Theme.of(context)
+              .textTheme
+              .titleMedium
+              ?.copyWith(fontWeight: FontWeight.bold),
+        ),
+        const SizedBox(height: 4),
+        const Text(
+          'ล็อกอินผ่านเบราว์เซอร์ในแอป 1 ครั้ง เพื่อผ่านการตรวจบอทของ YouTube (Sign in to confirm you\'re not a bot)',
+          style: TextStyle(color: Colors.white60, fontSize: 12),
+        ),
+        const SizedBox(height: 10),
+        Wrap(
+          spacing: 10,
+          runSpacing: 8,
+          children: <Widget>[
+            FilledButton.icon(
+              onPressed: () async {
+                final done = await Navigator.of(context).push<bool>(
+                  MaterialPageRoute<bool>(
+                    builder: (_) => const YouTubeLoginPage(),
+                  ),
+                );
+                if (done == true && context.mounted) {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    const SnackBar(
+                      content: Text('บันทึกเซสชัน YouTube แล้ว กลับไปกดเล่นเพลงได้เลย'),
+                    ),
+                  );
+                }
+              },
+              icon: const Icon(Icons.login_rounded),
+              label: const Text('ล็อกอิน YouTube ในแอป'),
+            ),
+            OutlinedButton.icon(
+              onPressed: () async {
+                await WebViewCookieManager().clearCookies();
+                if (context.mounted) {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    const SnackBar(
+                      content: Text('ล้างคุกกี้ YouTube เรียบร้อยแล้ว'),
+                    ),
+                  );
+                }
+              },
+              icon: const Icon(Icons.logout_rounded),
+              label: const Text('ล้างเซสชัน YouTube'),
+            ),
+          ],
+        ),
+        const Divider(height: 28),
         Text(
           '2-Deck AutoMix & Vocal-Cue',
           style: Theme.of(context)

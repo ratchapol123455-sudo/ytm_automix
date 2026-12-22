@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart' hide RepeatMode;
 
 import '../../../../app/di/providers.dart';
 import '../../../../core/utils/duration_formatter.dart';
+import '../../../audio_source/presentation/pages/youtube_login_page.dart';
 import '../../../cue_points/domain/entities/cue_points.dart';
 import '../../data/audio/dual_deck_audio_engine.dart';
 import '../../domain/entities/deck_state.dart';
@@ -114,12 +115,45 @@ class PlayerPage extends ConsumerWidget {
           if (!isLoading && snap.errorMessage != null)
             Padding(
               padding: const EdgeInsets.only(top: 6),
-              child: Text(
-                snap.errorMessage!,
-                maxLines: 3,
-                overflow: TextOverflow.ellipsis,
-                textAlign: TextAlign.center,
-                style: const TextStyle(color: Color(0xFFFF6B6B), fontSize: 12),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: <Widget>[
+                  Text(
+                    snap.errorMessage!,
+                    maxLines: 3,
+                    overflow: TextOverflow.ellipsis,
+                    textAlign: TextAlign.center,
+                    style: const TextStyle(
+                      color: Color(0xFFFF6B6B),
+                      fontSize: 12,
+                    ),
+                  ),
+                  if (snap.errorMessage!.contains('LOGIN_REQUIRED') ||
+                      snap.errorMessage!.contains('not a bot') ||
+                      snap.errorMessage!.contains('ล็อกอิน'))
+                    Padding(
+                      padding: const EdgeInsets.only(top: 8),
+                      child: FilledButton.icon(
+                        onPressed: () async {
+                          final done = await Navigator.of(context).push<bool>(
+                            MaterialPageRoute<bool>(
+                              builder: (_) => const YouTubeLoginPage(),
+                            ),
+                          );
+                          if (done == true && snap.queue.isNotEmpty) {
+                            await engine.playQueue(
+                              snap.queue,
+                              startIndex: snap.currentIndex < 0
+                                  ? 0
+                                  : snap.currentIndex,
+                            );
+                          }
+                        },
+                        icon: const Icon(Icons.login_rounded, size: 18),
+                        label: const Text('ล็อกอิน YouTube (แก้ติดบอท)'),
+                      ),
+                    ),
+                ],
               ),
             ),
           SizedBox(height: isCompact ? 6 : 14),

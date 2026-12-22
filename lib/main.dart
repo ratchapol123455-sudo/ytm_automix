@@ -8,6 +8,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'app/app.dart';
 import 'app/di/providers.dart';
+import 'features/audio_source/data/datasources/youtube_webview_extractor.dart';
 import 'features/audio_source/data/repositories/proxy_audio_source_repository.dart';
 import 'features/audio_source/data/repositories/youtube_audio_source_repository.dart';
 import 'features/audio_source/domain/repositories/audio_source_repository.dart';
@@ -30,13 +31,26 @@ Future<void> main() async {
   final historyStorage = SharedPrefsHistoryStorage(prefs: prefs);
   final initialSettings = settingsRepo.load();
 
+  final isIos = !kIsWeb && defaultTargetPlatform == TargetPlatform.iOS;
+  final isMobile = !kIsWeb &&
+      (defaultTargetPlatform == TargetPlatform.iOS ||
+          defaultTargetPlatform == TargetPlatform.android);
+
+  final YouTubeWebViewExtractor? webViewExtractor =
+      (kAudioProxyBaseUrl.isEmpty && isMobile)
+          ? YouTubeWebViewExtractor()
+          : null;
+
   final httpClient = http.Client();
   final AudioSourceRepository audioSourceRepo = kAudioProxyBaseUrl.isNotEmpty
       ? ProxyAudioSourceRepository(
           baseUrl: kAudioProxyBaseUrl,
           client: httpClient,
         )
-      : YouTubeAudioSourceRepository();
+      : YouTubeAudioSourceRepository(
+          httpClient: httpClient,
+          webViewExtractor: webViewExtractor,
+        );
 
   final cueResolver = CuePointResolverImpl(
     lrcLibDataSource: LrcLibDataSource(client: httpClient),
@@ -44,7 +58,6 @@ Future<void> main() async {
   );
 
   final audioSession = await AudioSession.instance;
-  final isIos = !kIsWeb && defaultTargetPlatform == TargetPlatform.iOS;
 
   final engine = DualDeckAudioEngine(
     deckA: JustAudioDeckAdapter(),
@@ -75,6 +88,7 @@ Future<void> main() async {
     ProviderScope(
       overrides: [
         httpClientProvider.overrideWithValue(httpClient),
+        webViewAudioExtractorProvider.overrideWithValue(webViewExtractor),
         audioSourceRepositoryProvider.overrideWithValue(audioSourceRepo),
         cuePointResolverProvider.overrideWithValue(cueResolver),
         settingsRepositoryProvider.overrideWithValue(settingsRepo),

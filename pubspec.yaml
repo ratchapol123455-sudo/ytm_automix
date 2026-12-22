@@ -19,6 +19,7 @@ dependencies:
   shared_preferences: ^2.5.6
   cached_network_image: ^4.1.2
   material_ui: ^1.14.0
+  webview_flutter: ^4.14.1
 
 dev_dependencies:
   flutter_test:
