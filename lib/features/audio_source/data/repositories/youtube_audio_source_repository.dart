@@ -38,6 +38,34 @@ class YouTubeAudioSourceRepository implements AudioSourceRepository {
         .toList(growable: false);
   }
 
+
+  @override
+  Future<List<Track>> fetchPlaylistTracks(String playlistUrlOrId) async {
+    final raw = playlistUrlOrId.trim();
+    final uri = Uri.tryParse(raw);
+    final playlistId = uri?.queryParameters['list'] ?? raw;
+    if (playlistId.isEmpty) return const <Track>[];
+
+    final videos = await yt.playlists
+        .getVideos(playlistId)
+        .take(100)
+        .toList()
+        .timeout(const Duration(seconds: 25));
+
+    return videos
+        .where((v) => !v.isLive && (v.duration ?? Duration.zero) > Duration.zero)
+        .map(
+          (v) => Track(
+            videoId: v.id.value,
+            title: v.title,
+            artist: v.author,
+            duration: v.duration ?? Duration.zero,
+            artworkUrl: v.thumbnails.highResUrl,
+          ),
+        )
+        .toList(growable: false);
+  }
+
   @override
   Future<AudioStreamInfo> resolveAudioStream(
     String videoId, {

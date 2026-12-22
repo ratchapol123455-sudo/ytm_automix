@@ -116,6 +116,10 @@ class _FakeAudioRepo implements AudioSourceRepository {
 
   @override
   Future<List<Track>> searchTracks(String query) async => const <Track>[];
+
+  @override
+  Future<List<Track>> fetchPlaylistTracks(String playlistUrlOrId) async =>
+      const <Track>[];
 }
 
 class _FakeCueResolver implements CuePointResolver {

@@ -19,6 +19,7 @@ class PlaybackSnapshot {
     this.currentCues,
     this.nextCues,
     this.outroTriggerPoint,
+    this.errorMessage,
   });
 
   factory PlaybackSnapshot.initial() {
@@ -51,6 +52,7 @@ class PlaybackSnapshot {
   final CuePoints? currentCues;
   final CuePoints? nextCues;
   final Duration? outroTriggerPoint;
+  final String? errorMessage;
 
   DeckId get standbyDeckId => activeDeckId.opposite;
 

@@ -60,6 +60,7 @@ class DualDeckAudioEngine {
   AutoMixSettings _settings;
 
   bool _isCrossfading = false;
+  String? _lastError;
   bool _pendingManualNext = false;
   bool _resumeAfterInterruption = false;
   bool _preBufferFailedForCurrent = false;
@@ -296,6 +297,7 @@ class DualDeckAudioEngine {
       return;
     }
     if (streamInfo == null) {
+      _lastError = 'โหลดเสียงไม่สำเร็จ (YouTube บล็อกหรือไม่พบสตรีม)';
       slot.state = DeckState.idle;
       _emitSnapshot();
       return;
@@ -310,13 +312,15 @@ class DualDeckAudioEngine {
         return;
       }
       await slot.player.setVolume(1.0);
-    } catch (_) {
+    } catch (e) {
       if (slot.track?.videoId == track.videoId) {
+        _lastError = 'เล่นเสียงไม่สำเร็จ: $e';
         slot.state = DeckState.idle;
         _emitSnapshot();
       }
       return;
     }
+    _lastError = null;
     slot.state = DeckState.ready;
     _recomputeActivePlan();
 
@@ -697,6 +701,7 @@ class DualDeckAudioEngine {
       currentCues: displaySlot.cues,
       nextCues: _standbySlot.cues,
       outroTriggerPoint: _activeSlot.plan?.triggerPoint,
+      errorMessage: _lastError,
     );
 
     _lastSnapshot = snap;

@@ -94,7 +94,9 @@ class JustAudioDeckAdapter implements DeckPlayerAdapter {
       _player.setVolume(volume.clamp(0.0, 1.0));
 
   @override
-  Future<void> play() => _player.play();
+  Future<void> play() async {
+    unawaited(_player.play());
+  }
 
   @override
   Future<void> pause() => _player.pause();

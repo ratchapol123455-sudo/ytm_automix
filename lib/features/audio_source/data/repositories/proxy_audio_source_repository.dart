@@ -50,6 +50,36 @@ class ProxyAudioSourceRepository implements AudioSourceRepository {
     }).where((t) => t.videoId.isNotEmpty).toList(growable: false);
   }
 
+
+  @override
+  Future<List<Track>> fetchPlaylistTracks(String playlistUrlOrId) async {
+    final trimmed = playlistUrlOrId.trim();
+    if (trimmed.isEmpty) return const <Track>[];
+
+    final uri = Uri.parse('$baseUrl/playlist').replace(
+      queryParameters: <String, String>{'url': trimmed},
+    );
+    final res = await client.get(uri).timeout(timeout);
+    if (res.statusCode < 200 || res.statusCode >= 300) {
+      throw StateError('Proxy playlist failed: HTTP ${res.statusCode}');
+    }
+
+    final decoded = jsonDecode(res.body);
+    if (decoded is! List) return const <Track>[];
+
+    return decoded.whereType<_JsonMap>().map((item) {
+      final durationSec = (item['duration_seconds'] as num?)?.toInt() ?? 0;
+      return Track(
+        videoId: item['video_id'] as String? ?? '',
+        title: item['title'] as String? ?? '',
+        artist: item['artist'] as String? ?? '',
+        duration: Duration(seconds: durationSec),
+        album: item['album'] as String?,
+        artworkUrl: item['artwork_url'] as String?,
+      );
+    }).where((t) => t.videoId.isNotEmpty).toList(growable: false);
+  }
+
   @override
   Future<AudioStreamInfo> resolveAudioStream(
     String videoId, {
