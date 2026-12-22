@@ -24,17 +24,26 @@ class PlayerPage extends ConsumerWidget {
     final isLiked = track != null && history.isLiked(track.videoId);
     final hasLyrics = (snap.currentCues?.lyrics.isNotEmpty ?? false);
 
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
-      child: Column(
-        children: <Widget>[
-          _DeckAndAutoMixBar(snapshot: snap),
-          const Spacer(),
-          ClipRRect(
-            borderRadius: BorderRadius.circular(16),
-            child: SizedBox(
-              width: 240,
-              height: 240,
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final isCompact = constraints.maxHeight < 620;
+        final artSize = isCompact ? 140.0 : 240.0;
+        return SingleChildScrollView(
+          padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
+          child: ConstrainedBox(
+            constraints: BoxConstraints(
+              minHeight: (constraints.maxHeight - 24).clamp(0.0, double.infinity),
+            ),
+            child: Column(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: <Widget>[
+                _DeckAndAutoMixBar(snapshot: snap),
+                SizedBox(height: isCompact ? 10 : 20),
+                ClipRRect(
+                  borderRadius: BorderRadius.circular(16),
+                  child: SizedBox(
+                    width: artSize,
+                    height: artSize,
               child: track?.artworkUrl != null
                   ? CachedNetworkImage(
                       imageUrl: track!.artworkUrl!,
@@ -183,7 +192,7 @@ class PlayerPage extends ConsumerWidget {
               ),
             ],
           ),
-          const Spacer(),
+          SizedBox(height: isCompact ? 12 : 20),
           Wrap(
             alignment: WrapAlignment.center,
             spacing: 8,
@@ -246,7 +255,10 @@ class PlayerPage extends ConsumerWidget {
             ],
           ),
         ],
-      ),
+            ),
+          ),
+        );
+      },
     );
   }
 

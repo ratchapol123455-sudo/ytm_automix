@@ -37,7 +37,7 @@ class DualDeckAudioEngine {
     this.audioSession,
     AutoMixSettings initialSettings = const AutoMixSettings(),
     this.rampTickInterval = const Duration(milliseconds: 30),
-    this.maxStreamResolveRetries = 1,
+    this.maxStreamResolveRetries = 0,
   })  : _settings = initialSettings,
         _slots = <DeckId, _DeckSlot>{
           DeckId.deckA: _DeckSlot(id: DeckId.deckA, player: deckA),

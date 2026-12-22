@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:youtube_explode_dart/youtube_explode_dart.dart'
@@ -14,7 +15,6 @@ class YouTubeAudioSourceRepository implements AudioSourceRepository {
 
   final YoutubeExplode yt;
   final Directory? cacheDirectory;
-  final Map<String, Future<Uri>> _inFlightDownloads = <String, Future<Uri>>{};
 
   @override
   Future<List<Track>> searchTracks(String query) async {
@@ -66,7 +66,6 @@ class YouTubeAudioSourceRepository implements AudioSourceRepository {
         .toList(growable: false);
   }
 
-
   @override
   Future<List<Track>> fetchRelatedTracks(String videoId) async {
     final video =
@@ -102,48 +101,71 @@ class YouTubeAudioSourceRepository implements AudioSourceRepository {
     required bool requireIosCompatibleCodec,
     AudioQuality quality = AudioQuality.highest,
   }) async {
-    final clientSets = <List<YoutubeApiClient>?>[
-      <YoutubeApiClient>[YoutubeApiClient.androidVr],
-      <YoutubeApiClient>[YoutubeApiClient.ios],
-      null,
+    final clients = <(String, YoutubeApiClient)>[
+      ('androidVr', YoutubeApiClient.androidVr),
+      ('safari', YoutubeApiClient.safari),
+      ('ios', YoutubeApiClient.ios),
+      ('tv', YoutubeApiClient.tv),
     ];
 
-    Object? lastError;
-    for (final clients in clientSets) {
-      try {
-        final manifest = await (clients == null
-                ? yt.videos.streams.getManifest(videoId)
-                : yt.videos.streams.getManifest(
-                    videoId,
-                    ytClients: clients,
-                  ))
-            .timeout(const Duration(seconds: 8));
+    final completer = Completer<AudioStreamInfo>();
+    final errors = <String>[];
+    var remaining = clients.length;
 
-        final audioStreams = manifest.audioOnly;
-        if (audioStreams.isEmpty) {
-          throw StateError('No audio-only stream found for $videoId');
-        }
-
-        final chosen = _pickStream(
-          audioStreams,
+    for (final (label, client) in clients) {
+      unawaited(
+        _tryClient(
+          videoId: videoId,
+          client: client,
           requireIosCompatibleCodec: requireIosCompatibleCodec,
           quality: quality,
-        );
-        final localUri = await _getOrDownloadToCache(videoId, chosen, quality);
-
-        return AudioStreamInfo(
-          url: localUri,
-          container: chosen.container.name,
-          codec: chosen.audioCodec,
-          bitrateKbps: chosen.bitrate.kiloBitsPerSecond.round(),
-        );
-      } catch (e) {
-        lastError = e;
-      }
+        ).then((info) {
+          if (!completer.isCompleted) {
+            completer.complete(info);
+          }
+        }).catchError((Object e) {
+          errors.add('$label: $e');
+          remaining--;
+          if (remaining == 0 && !completer.isCompleted) {
+            completer.completeError(
+              StateError(
+                'Failed to resolve audio stream for $videoId (${errors.join(' | ')})',
+              ),
+            );
+          }
+        }),
+      );
     }
 
-    throw StateError(
-      'Failed to resolve audio stream for $videoId: $lastError',
+    return completer.future;
+  }
+
+  Future<AudioStreamInfo> _tryClient({
+    required String videoId,
+    required YoutubeApiClient client,
+    required bool requireIosCompatibleCodec,
+    required AudioQuality quality,
+  }) async {
+    final manifest = await yt.videos.streams
+        .getManifest(videoId, ytClients: <YoutubeApiClient>[client])
+        .timeout(const Duration(seconds: 15));
+
+    final audioStreams = manifest.audioOnly;
+    if (audioStreams.isEmpty) {
+      throw StateError('No audio-only stream');
+    }
+
+    final chosen = _pickStream(
+      audioStreams,
+      requireIosCompatibleCodec: requireIosCompatibleCodec,
+      quality: quality,
+    );
+
+    return AudioStreamInfo(
+      url: chosen.url,
+      container: chosen.container.name,
+      codec: chosen.audioCodec,
+      bitrateKbps: chosen.bitrate.kiloBitsPerSecond.round(),
     );
   }
 
@@ -176,7 +198,9 @@ class YouTubeAudioSourceRepository implements AudioSourceRepository {
       pool = audioStreams.toList();
     }
 
-    pool.sort((a, b) => a.bitrate.bitsPerSecond.compareTo(b.bitrate.bitsPerSecond));
+    pool.sort(
+      (a, b) => a.bitrate.bitsPerSecond.compareTo(b.bitrate.bitsPerSecond),
+    );
     switch (quality) {
       case AudioQuality.low:
         return pool.first;
@@ -208,101 +232,7 @@ class YouTubeAudioSourceRepository implements AudioSourceRepository {
     return best;
   }
 
-  Future<Uri> _getOrDownloadToCache(
-    String videoId,
-    AudioOnlyStreamInfo chosen,
-    AudioQuality quality,
-  ) {
-    final ext =
-        chosen.container == StreamContainer.mp4 ? 'm4a' : chosen.container.name;
-    final key = '$videoId.${quality.name}.$ext';
-    final existing = _inFlightDownloads[key];
-    if (existing != null) return existing;
-
-    final future =
-        _downloadToCache(videoId, chosen, ext, quality).whenComplete(() {
-      _inFlightDownloads.remove(key);
-    });
-    _inFlightDownloads[key] = future;
-    return future;
+  void dispose() {
+    yt.close();
   }
-
-  Future<Uri> _downloadToCache(
-    String videoId,
-    AudioOnlyStreamInfo chosen,
-    String ext,
-    AudioQuality quality,
-  ) async {
-    final dir = cacheDirectory ??
-        Directory('${Directory.systemTemp.path}/ytm_automix_cache');
-    if (!await dir.exists()) {
-      await dir.create(recursive: true);
-    }
-
-    final safeId = videoId.replaceAll(RegExp(r'[^A-Za-z0-9_-]'), '_');
-    final targetFile = File('${dir.path}/$safeId.${quality.name}.$ext');
-
-    if (await targetFile.exists() && await targetFile.length() > 0) {
-      try {
-        await targetFile.setLastModified(DateTime.now());
-      } catch (_) {
-        // Best-effort LRU timestamp update.
-      }
-      return Uri.file(targetFile.path);
-    }
-
-    final stamp = DateTime.now().microsecondsSinceEpoch;
-    final partFile = File('${dir.path}/$safeId.$ext.$stamp.part');
-    final sink = partFile.openWrite();
-    var failed = false;
-    try {
-      await for (final chunk in yt.videos.streams
-          .get(chosen)
-          .timeout(const Duration(seconds: 12))) {
-        sink.add(chunk);
-      }
-      await sink.flush();
-    } catch (_) {
-      failed = true;
-      rethrow;
-    } finally {
-      await sink.close();
-      if (failed && await partFile.exists()) {
-        await partFile.delete();
-      }
-    }
-
-    if (!await partFile.exists() || await partFile.length() == 0) {
-      if (await partFile.exists()) await partFile.delete();
-      throw StateError('Downloaded audio stream is empty for $videoId');
-    }
-
-    if (await targetFile.exists()) {
-      await targetFile.delete();
-    }
-    await partFile.rename(targetFile.path);
-    await _trimCache(dir, maxFiles: 15);
-    return Uri.file(targetFile.path);
-  }
-
-  Future<void> _trimCache(Directory dir, {required int maxFiles}) async {
-    try {
-      final files = dir
-          .listSync()
-          .whereType<File>()
-          .where((f) => !f.path.endsWith('.part'))
-          .toList();
-      if (files.length <= maxFiles) return;
-      files.sort(
-        (a, b) => a.lastModifiedSync().compareTo(b.lastModifiedSync()),
-      );
-      for (final file in files.take(files.length - maxFiles)) {
-        await file.delete();
-      }
-    } catch (_) {
-      // Best-effort cache cleanup.
-    }
-  }
-
-  void dispose() => yt.close();
 }
