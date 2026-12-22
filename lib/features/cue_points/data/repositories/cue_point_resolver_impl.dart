@@ -102,6 +102,7 @@ class CuePointResolverImpl implements CuePointResolver {
         vocalEnd: parsed.vocalEnd,
         outroStart: parsed.outroStart,
         skipSegments: const <SkipSegment>[],
+        lyrics: parsed.lyrics,
         source: CueSource.lrclib,
       );
     }
@@ -281,11 +282,16 @@ class CuePointResolverImpl implements CuePointResolver {
       shiftedOutroStart = musicEndBoundary;
     }
 
+    final shiftedLyrics = parsed.lyrics
+        .map((l) => LyricLine(timestamp: l.timestamp + introOffset, text: l.text))
+        .toList(growable: false);
+
     return CuePoints(
       vocalStart: shiftedVocalStart,
       vocalEnd: shiftedVocalEnd,
       outroStart: shiftedOutroStart,
       skipSegments: skipSegments,
+      lyrics: shiftedLyrics,
       source: CueSource.lrclibWithSponsorBlock,
     );
   }

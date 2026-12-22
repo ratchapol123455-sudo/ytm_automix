@@ -1,15 +1,19 @@
+import '../entities/cue_points.dart';
+
 class ParsedLrcCues {
   const ParsedLrcCues({
     required this.vocalStart,
     required this.vocalEnd,
     required this.outroStart,
     required this.usedTrailingEmptyLine,
+    this.lyrics = const <LyricLine>[],
   });
 
   final Duration vocalStart;
   final Duration vocalEnd;
   final Duration outroStart;
   final bool usedTrailingEmptyLine;
+  final List<LyricLine> lyrics;
 }
 
 class _TimedLine {
@@ -167,11 +171,16 @@ class LrcParser {
       outroStart = trackDuration;
     }
 
+    final lyricLines = realLyrics
+        .map((l) => LyricLine(timestamp: l.timestamp, text: l.text))
+        .toList(growable: false);
+
     return ParsedLrcCues(
       vocalStart: vocalStart,
       vocalEnd: vocalEnd,
       outroStart: outroStart,
       usedTrailingEmptyLine: usedTrailingEmptyLine,
+      lyrics: lyricLines,
     );
   }
 

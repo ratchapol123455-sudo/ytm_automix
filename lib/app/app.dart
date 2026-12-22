@@ -1,5 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../features/history/presentation/pages/home_page.dart';
+import '../features/library/presentation/pages/library_page.dart';
 import '../features/playback/presentation/pages/player_page.dart';
 import '../features/playback/presentation/pages/search_page.dart';
 import '../features/settings/presentation/pages/settings_page.dart';
@@ -18,8 +20,13 @@ class _YtmAutoMixAppState extends State<YtmAutoMixApp> {
   @override
   Widget build(BuildContext context) {
     final pages = <Widget>[
+      HomePage(
+        onTrackStarted: () => setState(() => _tabIndex = 1),
+        onOpenSearch: () => setState(() => _tabIndex = 2),
+      ),
       const PlayerPage(),
-      SearchPage(onTrackStarted: () => setState(() => _tabIndex = 0)),
+      SearchPage(onTrackStarted: () => setState(() => _tabIndex = 1)),
+      LibraryPage(onTrackStarted: () => setState(() => _tabIndex = 1)),
       const SettingsPage(),
     ];
 
@@ -35,6 +42,11 @@ class _YtmAutoMixAppState extends State<YtmAutoMixApp> {
           onDestinationSelected: (i) => setState(() => _tabIndex = i),
           destinations: const <NavigationDestination>[
             NavigationDestination(
+              icon: Icon(Icons.home_outlined),
+              selectedIcon: Icon(Icons.home_rounded),
+              label: 'Home',
+            ),
+            NavigationDestination(
               icon: Icon(Icons.play_circle_outline),
               selectedIcon: Icon(Icons.play_circle_filled),
               label: 'Player',
@@ -42,6 +54,11 @@ class _YtmAutoMixAppState extends State<YtmAutoMixApp> {
             NavigationDestination(
               icon: Icon(Icons.search_rounded),
               label: 'Search',
+            ),
+            NavigationDestination(
+              icon: Icon(Icons.library_music_outlined),
+              selectedIcon: Icon(Icons.library_music_rounded),
+              label: 'Library',
             ),
             NavigationDestination(
               icon: Icon(Icons.tune_rounded),

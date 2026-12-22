@@ -32,9 +32,24 @@ class _SearchPageState extends ConsumerState<SearchPage> {
     return lower.contains('list=') || lower.contains('/playlist');
   }
 
+  void _clearQuery() {
+    _controller.clear();
+    setState(() {
+      _playlistTracks = null;
+      _playlistError = null;
+      _loadingPlaylist = false;
+    });
+    ref.read(searchResultsProvider.notifier).search('');
+  }
+
   Future<void> _submit(String raw) async {
     final query = raw.trim();
-    if (query.isEmpty) return;
+    if (query.isEmpty) {
+      _clearQuery();
+      return;
+    }
+
+    await ref.read(historyProvider.notifier).recordSearch(query);
 
     if (_looksLikePlaylist(query)) {
       setState(() {
@@ -76,6 +91,7 @@ class _SearchPageState extends ConsumerState<SearchPage> {
   @override
   Widget build(BuildContext context) {
     final resultsAsync = ref.watch(searchResultsProvider);
+    final history = ref.watch(historyProvider);
     final engine = ref.read(dualDeckEngineProvider);
     final playlistTracks = _playlistTracks;
 
@@ -86,6 +102,18 @@ class _SearchPageState extends ConsumerState<SearchPage> {
           child: TextField(
             controller: _controller,
             textInputAction: TextInputAction.search,
+            onChanged: (value) {
+              if (value.trim().isEmpty) {
+                setState(() {
+                  _playlistTracks = null;
+                  _playlistError = null;
+                  _loadingPlaylist = false;
+                });
+                ref.read(searchResultsProvider.notifier).search('');
+              } else {
+                setState(() {});
+              }
+            },
             onSubmitted: _submit,
             decoration: InputDecoration(
               hintText: 'ค้นหาเพลง หรือวางลิงก์เพลย์ลิสต์ YouTube...',
@@ -95,9 +123,19 @@ class _SearchPageState extends ConsumerState<SearchPage> {
                 borderRadius: BorderRadius.circular(12),
                 borderSide: BorderSide.none,
               ),
-              suffixIcon: IconButton(
-                icon: const Icon(Icons.search_rounded),
-                onPressed: () => _submit(_controller.text),
+              suffixIcon: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: <Widget>[
+                  if (_controller.text.isNotEmpty)
+                    IconButton(
+                      icon: const Icon(Icons.close_rounded),
+                      onPressed: _clearQuery,
+                    ),
+                  IconButton(
+                    icon: const Icon(Icons.search_rounded),
+                    onPressed: () => _submit(_controller.text),
+                  ),
+                ],
               ),
             ),
           ),
@@ -123,7 +161,9 @@ class _SearchPageState extends ConsumerState<SearchPage> {
                     width: double.infinity,
                     child: FilledButton.icon(
                       icon: const Icon(Icons.playlist_play_rounded),
-                      label: Text('เล่นทั้งเพลย์ลิสต์ (${playlistTracks.length} เพลง)'),
+                      label: Text(
+                        'เล่นทั้งเพลย์ลิสต์ (${playlistTracks.length} เพลง)',
+                      ),
                       onPressed: () {
                         engine.playQueue(playlistTracks);
                         widget.onTrackStarted();
@@ -132,7 +172,13 @@ class _SearchPageState extends ConsumerState<SearchPage> {
                   ),
                 ),
                 const SizedBox(height: 8),
-                Expanded(child: _buildTrackList(playlistTracks, engine, isPlaylist: true)),
+                Expanded(
+                  child: _buildTrackList(
+                    playlistTracks,
+                    engine,
+                    isPlaylist: true,
+                  ),
+                ),
               ],
             ),
           )
@@ -148,14 +194,68 @@ class _SearchPageState extends ConsumerState<SearchPage> {
               ),
               data: (tracks) {
                 if (tracks.isEmpty) {
-                  return const Center(
-                    child: Text('พิมพ์ชื่อเพลง หรือวางลิงก์เพลย์ลิสต์เพื่อเริ่มฟัง'),
-                  );
+                  return _buildSearchHistory(history.searchHistory);
                 }
                 return _buildTrackList(tracks, engine, isPlaylist: false);
               },
             ),
           ),
+      ],
+    );
+  }
+
+  Widget _buildSearchHistory(List<String> queries) {
+    if (queries.isEmpty) {
+      return const Center(
+        child: Text('พิมพ์ชื่อเพลง หรือวางลิงก์เพลย์ลิสต์เพื่อเริ่มฟัง'),
+      );
+    }
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: <Widget>[
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 0, 8, 4),
+          child: Row(
+            children: <Widget>[
+              const Expanded(
+                child: Text(
+                  'ประวัติการค้นหา',
+                  style: TextStyle(
+                    fontWeight: FontWeight.bold,
+                    color: Colors.white70,
+                  ),
+                ),
+              ),
+              TextButton(
+                onPressed: () =>
+                    ref.read(historyProvider.notifier).clearSearchHistory(),
+                child: const Text('ล้างทั้งหมด'),
+              ),
+            ],
+          ),
+        ),
+        Expanded(
+          child: ListView.separated(
+            itemCount: queries.length,
+            separatorBuilder: (_, _) => const Divider(height: 1),
+            itemBuilder: (ctx, i) {
+              final q = queries[i];
+              return ListTile(
+                leading: const Icon(Icons.history_rounded, color: Colors.white54),
+                title: Text(q, maxLines: 1, overflow: TextOverflow.ellipsis),
+                onTap: () {
+                  _controller.text = q;
+                  _submit(q);
+                },
+                trailing: IconButton(
+                  icon: const Icon(Icons.close_rounded, size: 18),
+                  onPressed: () =>
+                      ref.read(historyProvider.notifier).removeSearch(q),
+                ),
+              );
+            },
+          ),
+        ),
       ],
     );
   }
@@ -180,6 +280,14 @@ class _SearchPageState extends ConsumerState<SearchPage> {
                   ? CachedNetworkImage(
                       imageUrl: track.artworkUrl!,
                       fit: BoxFit.cover,
+                      placeholder: (_, _) => const ColoredBox(
+                        color: Color(0xFF222228),
+                        child: Icon(Icons.music_note),
+                      ),
+                      errorWidget: (_, _, _) => const ColoredBox(
+                        color: Color(0xFF222228),
+                        child: Icon(Icons.music_note),
+                      ),
                     )
                   : const ColoredBox(
                       color: Color(0xFF222228),

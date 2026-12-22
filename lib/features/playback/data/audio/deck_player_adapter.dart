@@ -12,6 +12,7 @@ abstract interface class DeckPlayerAdapter {
   Duration? get duration;
   bool get playing;
   double get volume;
+  double get speed;
 
   Future<Duration?> setUrl(
     Uri url, {
@@ -21,6 +22,7 @@ abstract interface class DeckPlayerAdapter {
 
   Future<void> seek(Duration position);
   Future<void> setVolume(double volume);
+  Future<void> setSpeed(double speed);
   Future<void> play();
   Future<void> pause();
   Future<void> stop();
@@ -72,6 +74,9 @@ class JustAudioDeckAdapter implements DeckPlayerAdapter {
   double get volume => _player.volume;
 
   @override
+  double get speed => _player.speed;
+
+  @override
   Future<Duration?> setUrl(
     Uri url, {
     Map<String, String>? headers,
@@ -92,6 +97,10 @@ class JustAudioDeckAdapter implements DeckPlayerAdapter {
   @override
   Future<void> setVolume(double volume) =>
       _player.setVolume(volume.clamp(0.0, 1.0));
+
+  @override
+  Future<void> setSpeed(double speed) =>
+      _player.setSpeed(speed.clamp(0.5, 2.0));
 
   @override
   Future<void> play() async {

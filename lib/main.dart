@@ -14,6 +14,8 @@ import 'features/audio_source/domain/repositories/audio_source_repository.dart';
 import 'features/cue_points/data/datasources/lrclib_datasource.dart';
 import 'features/cue_points/data/datasources/sponsorblock_datasource.dart';
 import 'features/cue_points/data/repositories/cue_point_resolver_impl.dart';
+import 'features/history/data/repositories/shared_prefs_history_storage.dart';
+import 'features/library/data/repositories/shared_prefs_auth_storage.dart';
 import 'features/playback/data/audio/automix_audio_handler.dart';
 import 'features/playback/data/audio/deck_player_adapter.dart';
 import 'features/playback/data/audio/dual_deck_audio_engine.dart';
@@ -24,6 +26,8 @@ Future<void> main() async {
 
   final prefs = await SharedPreferences.getInstance();
   final settingsRepo = SharedPrefsSettingsRepository(prefs: prefs);
+  final authStorage = SharedPrefsAuthStorage(prefs: prefs);
+  final historyStorage = SharedPrefsHistoryStorage(prefs: prefs);
   final initialSettings = settingsRepo.load();
 
   final httpClient = http.Client();
@@ -74,6 +78,8 @@ Future<void> main() async {
         audioSourceRepositoryProvider.overrideWithValue(audioSourceRepo),
         cuePointResolverProvider.overrideWithValue(cueResolver),
         settingsRepositoryProvider.overrideWithValue(settingsRepo),
+        authStorageProvider.overrideWithValue(authStorage),
+        historyStorageProvider.overrideWithValue(historyStorage),
         dualDeckEngineProvider.overrideWithValue(engine),
       ],
       child: const YtmAutoMixApp(),

@@ -1,6 +1,9 @@
+import '../../../audio_source/domain/entities/audio_stream_info.dart';
 import '../../../audio_source/domain/entities/track.dart';
 import '../../../cue_points/domain/entities/cue_points.dart';
 import 'deck_state.dart';
+
+enum RepeatMode { off, all, one }
 
 class PlaybackSnapshot {
   const PlaybackSnapshot({
@@ -20,6 +23,12 @@ class PlaybackSnapshot {
     this.nextCues,
     this.outroTriggerPoint,
     this.errorMessage,
+    this.shuffleEnabled = false,
+    this.repeatMode = RepeatMode.off,
+    this.playbackSpeed = 1.0,
+    this.sleepTimerRemaining,
+    this.sleepAfterCurrentTrack = false,
+    this.currentStreamInfo,
   });
 
   factory PlaybackSnapshot.initial() {
@@ -53,6 +62,12 @@ class PlaybackSnapshot {
   final CuePoints? nextCues;
   final Duration? outroTriggerPoint;
   final String? errorMessage;
+  final bool shuffleEnabled;
+  final RepeatMode repeatMode;
+  final double playbackSpeed;
+  final Duration? sleepTimerRemaining;
+  final bool sleepAfterCurrentTrack;
+  final AudioStreamInfo? currentStreamInfo;
 
   DeckId get standbyDeckId => activeDeckId.opposite;
 

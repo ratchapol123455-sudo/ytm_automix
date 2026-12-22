@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:http/http.dart' as http;
 
+import '../../../settings/domain/entities/automix_settings.dart';
 import '../../domain/entities/audio_stream_info.dart';
 import '../../domain/entities/track.dart';
 import '../../domain/repositories/audio_source_repository.dart';
@@ -80,14 +81,39 @@ class ProxyAudioSourceRepository implements AudioSourceRepository {
     }).where((t) => t.videoId.isNotEmpty).toList(growable: false);
   }
 
+
+  @override
+  Future<List<Track>> fetchRelatedTracks(String videoId) async {
+    final uri = Uri.parse('$baseUrl/related/$videoId');
+    final res = await client.get(uri).timeout(timeout);
+    if (res.statusCode < 200 || res.statusCode >= 300) {
+      return const <Track>[];
+    }
+    final decoded = jsonDecode(res.body);
+    if (decoded is! List) return const <Track>[];
+    return decoded.whereType<_JsonMap>().map((item) {
+      final durationSec = (item['duration_seconds'] as num?)?.toInt() ?? 0;
+      return Track(
+        videoId: item['video_id'] as String? ?? '',
+        title: item['title'] as String? ?? '',
+        artist: item['artist'] as String? ?? '',
+        duration: Duration(seconds: durationSec),
+        album: item['album'] as String?,
+        artworkUrl: item['artwork_url'] as String?,
+      );
+    }).where((t) => t.videoId.isNotEmpty).toList(growable: false);
+  }
+
   @override
   Future<AudioStreamInfo> resolveAudioStream(
     String videoId, {
     required bool requireIosCompatibleCodec,
+    AudioQuality quality = AudioQuality.highest,
   }) async {
     final uri = Uri.parse('$baseUrl/stream/$videoId').replace(
       queryParameters: <String, String>{
         'codec': requireIosCompatibleCodec ? 'aac' : 'best',
+        'quality': quality.name,
       },
     );
     final res = await client.get(uri).timeout(timeout);

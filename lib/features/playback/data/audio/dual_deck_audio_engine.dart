@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:audio_session/audio_session.dart';
 
@@ -36,7 +37,7 @@ class DualDeckAudioEngine {
     this.audioSession,
     AutoMixSettings initialSettings = const AutoMixSettings(),
     this.rampTickInterval = const Duration(milliseconds: 30),
-    this.maxStreamResolveRetries = 2,
+    this.maxStreamResolveRetries = 1,
   })  : _settings = initialSettings,
         _slots = <DeckId, _DeckSlot>{
           DeckId.deckA: _DeckSlot(id: DeckId.deckA, player: deckA),
@@ -52,15 +53,23 @@ class DualDeckAudioEngine {
 
   final Map<DeckId, _DeckSlot> _slots;
   final List<Track> _queue = <Track>[];
+  final List<Track> _originalQueue = <Track>[];
   final StreamController<PlaybackSnapshot> _snapshotController =
       StreamController<PlaybackSnapshot>.broadcast();
 
   DeckId _activeDeckId = DeckId.deckA;
   int _currentIndex = -1;
   AutoMixSettings _settings;
+  bool _shuffleEnabled = false;
+  RepeatMode _repeatMode = RepeatMode.off;
+  double _playbackSpeed = 1.0;
+  DateTime? _sleepTimerDeadline;
+  Timer? _sleepTimer;
+  bool _sleepAfterCurrentTrack = false;
 
   bool _isCrossfading = false;
   String? _lastError;
+  Object? _lastResolveError;
   bool _pendingManualNext = false;
   bool _resumeAfterInterruption = false;
   bool _preBufferFailedForCurrent = false;
@@ -84,10 +93,18 @@ class DualDeckAudioEngine {
   _DeckSlot get _activeSlot => _slots[_activeDeckId]!;
   _DeckSlot get _standbySlot => _slots[_activeDeckId.opposite]!;
 
-  Track? get _nextTrack =>
-      (_currentIndex >= 0 && _currentIndex + 1 < _queue.length)
-          ? _queue[_currentIndex + 1]
-          : null;
+  int? get _nextIndex {
+    if (_queue.isEmpty || _currentIndex < 0) return null;
+    if (_repeatMode == RepeatMode.one) return null;
+    if (_currentIndex + 1 < _queue.length) return _currentIndex + 1;
+    if (_repeatMode == RepeatMode.all && _queue.length > 1) return 0;
+    return null;
+  }
+
+  Track? get _nextTrack {
+    final idx = _nextIndex;
+    return idx != null ? _queue[idx] : null;
+  }
 
   Future<void> init() async {
     if (_initialized) return;
@@ -129,6 +146,10 @@ class DualDeckAudioEngine {
   Future<void> playQueue(List<Track> tracks, {int startIndex = 0}) async {
     await init();
     await _cancelCrossfadeAndResetStandby();
+    _originalQueue
+      ..clear()
+      ..addAll(tracks);
+    _shuffleEnabled = false;
     _queue
       ..clear()
       ..addAll(tracks);
@@ -160,6 +181,149 @@ class DualDeckAudioEngine {
     _emitSnapshot();
   }
 
+  void toggleShuffle() {
+    if (_queue.length <= 1 || _currentIndex < 0) {
+      _shuffleEnabled = !_shuffleEnabled;
+      _emitSnapshot();
+      return;
+    }
+    final currentTrack = _queue[_currentIndex];
+    if (!_shuffleEnabled) {
+      _originalQueue
+        ..clear()
+        ..addAll(_queue);
+      final upcoming = _queue.sublist(_currentIndex + 1)..shuffle(math.Random());
+      final previous = _queue.sublist(0, _currentIndex);
+      _queue
+        ..clear()
+        ..addAll(previous)
+        ..add(currentTrack)
+        ..addAll(upcoming);
+      _shuffleEnabled = true;
+    } else {
+      final restored = List<Track>.from(_originalQueue);
+      final restoredIdx =
+          restored.indexWhere((t) => t.videoId == currentTrack.videoId);
+      if (restored.isNotEmpty) {
+        _queue
+          ..clear()
+          ..addAll(restored);
+        _currentIndex = restoredIdx >= 0 ? restoredIdx : 0;
+      }
+      _shuffleEnabled = false;
+    }
+    if (_standbySlot.state == DeckState.ready ||
+        _standbySlot.state == DeckState.loading) {
+      unawaited(_resetSlot(_standbySlot));
+    }
+    _preBufferFailedForCurrent = false;
+    _emitSnapshot();
+  }
+
+  void cycleRepeatMode() {
+    final next = switch (_repeatMode) {
+      RepeatMode.off => RepeatMode.all,
+      RepeatMode.all => RepeatMode.one,
+      RepeatMode.one => RepeatMode.off,
+    };
+    setRepeatMode(next);
+  }
+
+  void setRepeatMode(RepeatMode mode) {
+    _repeatMode = mode;
+    if (mode == RepeatMode.one &&
+        (_standbySlot.state == DeckState.ready ||
+            _standbySlot.state == DeckState.loading)) {
+      unawaited(_resetSlot(_standbySlot));
+    }
+    _preBufferFailedForCurrent = false;
+    _emitSnapshot();
+  }
+
+  Future<void> setPlaybackSpeed(double speed) async {
+    _playbackSpeed = speed.clamp(0.5, 2.0);
+    await _slots[DeckId.deckA]!.player.setSpeed(_playbackSpeed);
+    await _slots[DeckId.deckB]!.player.setSpeed(_playbackSpeed);
+    _emitSnapshot();
+  }
+
+  void setSleepTimer(Duration? duration) {
+    _sleepTimer?.cancel();
+    _sleepTimer = null;
+    _sleepAfterCurrentTrack = false;
+    if (duration == null || duration <= Duration.zero) {
+      _sleepTimerDeadline = null;
+      _emitSnapshot();
+      return;
+    }
+    _sleepTimerDeadline = DateTime.now().add(duration);
+    _sleepTimer = Timer.periodic(const Duration(seconds: 1), (_) {
+      final deadline = _sleepTimerDeadline;
+      if (deadline == null || _disposed) {
+        _sleepTimer?.cancel();
+        _sleepTimer = null;
+        return;
+      }
+      if (!DateTime.now().isBefore(deadline)) {
+        _sleepTimer?.cancel();
+        _sleepTimer = null;
+        _sleepTimerDeadline = null;
+        unawaited(pause());
+      } else {
+        _emitSnapshot();
+      }
+    });
+    _emitSnapshot();
+  }
+
+  void setSleepTimerEndOfTrack() {
+    _sleepTimer?.cancel();
+    _sleepTimer = null;
+    _sleepTimerDeadline = null;
+    _sleepAfterCurrentTrack = true;
+    _emitSnapshot();
+  }
+
+  void removeFromQueue(int index) {
+    if (index < 0 || index >= _queue.length || index == _currentIndex) return;
+    final removedNext = index == _nextIndex;
+    _queue.removeAt(index);
+    if (index < _currentIndex) {
+      _currentIndex--;
+    }
+    if (removedNext &&
+        (_standbySlot.state == DeckState.ready ||
+            _standbySlot.state == DeckState.loading)) {
+      unawaited(_resetSlot(_standbySlot));
+    }
+    _preBufferFailedForCurrent = false;
+    _emitSnapshot();
+  }
+
+  void moveQueueItem(int oldIndex, int newIndex) {
+    if (oldIndex < 0 || oldIndex >= _queue.length) return;
+    final target = newIndex;
+    if (target < 0 || target >= _queue.length || oldIndex == target) return;
+
+    final item = _queue.removeAt(oldIndex);
+    _queue.insert(target, item);
+
+    if (oldIndex == _currentIndex) {
+      _currentIndex = target;
+    } else if (oldIndex < _currentIndex && target >= _currentIndex) {
+      _currentIndex--;
+    } else if (oldIndex > _currentIndex && target <= _currentIndex) {
+      _currentIndex++;
+    }
+
+    if (_standbySlot.state == DeckState.ready ||
+        _standbySlot.state == DeckState.loading) {
+      unawaited(_resetSlot(_standbySlot));
+    }
+    _preBufferFailedForCurrent = false;
+    _emitSnapshot();
+  }
+
   Future<void> play() async {
     await init();
     final session = audioSession;
@@ -171,6 +335,13 @@ class DualDeckAudioEngine {
       await _slots[_outgoingDeckId!]!.player.play();
       await _slots[_incomingDeckId!]!.player.play();
       _startRampTimer();
+    } else if (_activeSlot.state == DeckState.loading) {
+      return;
+    } else if (_activeSlot.state == DeckState.idle &&
+        _activeSlot.track != null &&
+        _currentIndex >= 0) {
+      await _loadAndPlayOnActive(_currentIndex);
+      return;
     } else if (_activeSlot.track != null) {
       await _activeSlot.player.play();
     }
@@ -211,11 +382,12 @@ class DualDeckAudioEngine {
       return;
     }
 
+    final nextIdx = _nextIndex;
     final next = _nextTrack;
-    if (next == null) return;
+    if (next == null || nextIdx == null) return;
 
     if (!_settings.enabled) {
-      await _loadAndPlayOnActive(_currentIndex + 1);
+      await _loadAndPlayOnActive(nextIdx);
       return;
     }
 
@@ -261,6 +433,7 @@ class DualDeckAudioEngine {
   Future<void> dispose() async {
     _disposed = true;
     _rampTimer?.cancel();
+    _sleepTimer?.cancel();
     for (final sub in _subs) {
       await sub.cancel();
     }
@@ -276,6 +449,9 @@ class DualDeckAudioEngine {
 
     final track = _queue[index];
     final slot = _activeSlot;
+    _lastError = null;
+    _lastResolveError = null;
+    await slot.player.stop();
     slot.track = track;
     slot.state = DeckState.loading;
     _emitSnapshot();
@@ -291,13 +467,23 @@ class DualDeckAudioEngine {
     );
 
     final streamInfo = await _resolveStreamWithRetry(track.videoId);
-    final cues = await cuesFuture;
+    CuePoints cues;
+    try {
+      cues = await cuesFuture;
+    } catch (_) {
+      cues = const CuePoints(
+        vocalStart: Duration.zero,
+        source: CueSource.fallback,
+      );
+    }
 
     if (slot.track?.videoId != track.videoId) {
       return;
     }
     if (streamInfo == null) {
-      _lastError = 'โหลดเสียงไม่สำเร็จ (YouTube บล็อกหรือไม่พบสตรีม)';
+      _lastError = _lastResolveError != null
+          ? 'โหลดเสียงไม่สำเร็จ: $_lastResolveError'
+          : 'โหลดเสียงไม่สำเร็จ (YouTube บล็อกหรือไม่พบสตรีม)';
       slot.state = DeckState.idle;
       _emitSnapshot();
       return;
@@ -312,6 +498,7 @@ class DualDeckAudioEngine {
         return;
       }
       await slot.player.setVolume(1.0);
+      await slot.player.setSpeed(_playbackSpeed);
     } catch (e) {
       if (slot.track?.videoId == track.videoId) {
         _lastError = 'เล่นเสียงไม่สำเร็จ: $e';
@@ -391,6 +578,7 @@ class DualDeckAudioEngine {
       );
       await standby.player.seek(seekPoint);
       await standby.player.setVolume(0.0);
+      await standby.player.setSpeed(_playbackSpeed);
       standby.state = DeckState.ready;
       _emitSnapshot();
 
@@ -422,6 +610,7 @@ class DualDeckAudioEngine {
     final active = _activeSlot;
     final plan = active.plan;
     if (_settings.enabled &&
+        !_sleepAfterCurrentTrack &&
         active.state == DeckState.active &&
         plan != null &&
         _nextTrack != null &&
@@ -457,8 +646,9 @@ class DualDeckAudioEngine {
     incoming.state = DeckState.crossfading;
 
     // อัปเดตดัชนีเพลงปัจจุบันเป็นเพลง incoming ทันทีเมื่อเริ่ม transition
-    if (_currentIndex + 1 < _queue.length) {
-      _currentIndex++;
+    final nextIdx = _nextIndex;
+    if (nextIdx != null) {
+      _currentIndex = nextIdx;
     }
 
     await incoming.player.setVolume(0.0);
@@ -566,8 +756,21 @@ class DualDeckAudioEngine {
     }
     if (deckId != _activeDeckId) return;
 
-    if (_nextTrack != null) {
-      await _loadAndPlayOnActive(_currentIndex + 1);
+    if (_sleepAfterCurrentTrack) {
+      _sleepAfterCurrentTrack = false;
+      await _activeSlot.player.pause();
+      _emitSnapshot();
+      return;
+    }
+    if (_repeatMode == RepeatMode.one) {
+      await _activeSlot.player.seek(Duration.zero);
+      await _activeSlot.player.play();
+      _emitSnapshot();
+      return;
+    }
+    final nextIdx = _nextIndex;
+    if (nextIdx != null) {
+      await _loadAndPlayOnActive(nextIdx);
     } else {
       await _activeSlot.player.pause();
       _emitSnapshot();
@@ -593,9 +796,11 @@ class DualDeckAudioEngine {
         final info = await audioSourceRepository.resolveAudioStream(
           videoId,
           requireIosCompatibleCodec: requireIosCompatibleCodec,
+          quality: _settings.audioQuality,
         );
         if (!info.isExpired()) return info;
-      } catch (_) {
+      } catch (e) {
+        _lastResolveError = e;
         if (attempt == maxStreamResolveRetries) return null;
       }
     }
@@ -702,6 +907,17 @@ class DualDeckAudioEngine {
       nextCues: _standbySlot.cues,
       outroTriggerPoint: _activeSlot.plan?.triggerPoint,
       errorMessage: _lastError,
+      shuffleEnabled: _shuffleEnabled,
+      repeatMode: _repeatMode,
+      playbackSpeed: _playbackSpeed,
+      sleepTimerRemaining: _sleepTimerDeadline == null
+          ? null
+          : () {
+              final rem = _sleepTimerDeadline!.difference(DateTime.now());
+              return rem.isNegative ? Duration.zero : rem;
+            }(),
+      sleepAfterCurrentTrack: _sleepAfterCurrentTrack,
+      currentStreamInfo: displaySlot.streamInfo,
     );
 
     _lastSnapshot = snap;

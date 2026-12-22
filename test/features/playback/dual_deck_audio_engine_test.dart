@@ -9,6 +9,7 @@ import 'package:ytm_automix/features/cue_points/domain/repositories/cue_point_re
 import 'package:ytm_automix/features/playback/data/audio/deck_player_adapter.dart';
 import 'package:ytm_automix/features/playback/data/audio/dual_deck_audio_engine.dart';
 import 'package:ytm_automix/features/playback/domain/entities/deck_state.dart';
+import 'package:ytm_automix/features/playback/domain/entities/playback_snapshot.dart';
 import 'package:ytm_automix/features/settings/domain/entities/automix_settings.dart';
 
 class _FakeDeckPlayer implements DeckPlayerAdapter {
@@ -21,6 +22,7 @@ class _FakeDeckPlayer implements DeckPlayerAdapter {
   Duration? _duration = const Duration(seconds: 100);
   bool _playing = false;
   double _volume = 1.0;
+  double _speed = 1.0;
 
   @override
   Stream<Duration> get positionStream => _posCtrl.stream;
@@ -39,6 +41,8 @@ class _FakeDeckPlayer implements DeckPlayerAdapter {
   bool get playing => _playing;
   @override
   double get volume => _volume;
+  @override
+  double get speed => _speed;
 
   void emitPosition(Duration pos) {
     _position = pos;
@@ -65,6 +69,11 @@ class _FakeDeckPlayer implements DeckPlayerAdapter {
   @override
   Future<void> setVolume(double volume) async {
     _volume = volume;
+  }
+
+  @override
+  Future<void> setSpeed(double speed) async {
+    _speed = speed;
   }
 
   @override
@@ -97,12 +106,15 @@ class _FakeDeckPlayer implements DeckPlayerAdapter {
 
 class _FakeAudioRepo implements AudioSourceRepository {
   bool failNext = false;
+  AudioQuality? lastRequestedQuality;
 
   @override
   Future<AudioStreamInfo> resolveAudioStream(
     String videoId, {
     required bool requireIosCompatibleCodec,
+    AudioQuality quality = AudioQuality.highest,
   }) async {
+    lastRequestedQuality = quality;
     if (failNext) {
       failNext = false;
       throw Exception('stream error');
@@ -119,6 +131,10 @@ class _FakeAudioRepo implements AudioSourceRepository {
 
   @override
   Future<List<Track>> fetchPlaylistTracks(String playlistUrlOrId) async =>
+      const <Track>[];
+
+  @override
+  Future<List<Track>> fetchRelatedTracks(String videoId) async =>
       const <Track>[];
 }
 
@@ -259,4 +275,99 @@ void main() {
     await engine.skipToNext();
     expect(engine.currentSnapshot.deckAState, DeckState.idle);
   });
+
+  test('surfaces errorMessage when stream resolve fails and ignores play during loading', () async {
+    final slowRepo = _AlwaysFailAudioRepo();
+    final failEngine = DualDeckAudioEngine(
+      deckA: _FakeDeckPlayer(),
+      deckB: _FakeDeckPlayer(),
+      audioSourceRepository: slowRepo,
+      cuePointResolver: _FakeCueResolver(),
+      requireIosCompatibleCodec: true,
+      maxStreamResolveRetries: 0,
+    );
+    await failEngine.playQueue(const <Track>[t1]);
+    expect(failEngine.currentSnapshot.deckAState, DeckState.idle);
+    expect(failEngine.currentSnapshot.isPlaying, isFalse);
+    expect(failEngine.currentSnapshot.errorMessage, contains('403'));
+    await failEngine.dispose();
+  });
+
+  test('supports AudioQuality forwarding, RepeatMode, playbackSpeed, and queue removal', () async {
+    final deckA = _FakeDeckPlayer();
+    final deckB = _FakeDeckPlayer();
+    final repo = _FakeAudioRepo();
+    final engine = DualDeckAudioEngine(
+      deckA: deckA,
+      deckB: deckB,
+      audioSourceRepository: repo,
+      cuePointResolver: _FakeCueResolver(),
+      requireIosCompatibleCodec: true,
+      initialSettings: const AutoMixSettings(audioQuality: AudioQuality.normal),
+    );
+
+    final tracks = <Track>[
+      const Track(
+        videoId: 't1',
+        title: 'One',
+        artist: 'A',
+        duration: Duration(seconds: 100),
+      ),
+      const Track(
+        videoId: 't2',
+        title: 'Two',
+        artist: 'B',
+        duration: Duration(seconds: 100),
+      ),
+      const Track(
+        videoId: 't3',
+        title: 'Three',
+        artist: 'C',
+        duration: Duration(seconds: 100),
+      ),
+    ];
+
+    await engine.playQueue(tracks);
+    expect(repo.lastRequestedQuality, AudioQuality.normal);
+
+    await engine.setPlaybackSpeed(1.25);
+    expect(engine.currentSnapshot.playbackSpeed, 1.25);
+    expect(deckA.speed, 1.25);
+
+    engine.setRepeatMode(RepeatMode.one);
+    expect(engine.currentSnapshot.repeatMode, RepeatMode.one);
+    expect(engine.currentSnapshot.nextTrack, isNull);
+
+    engine.setRepeatMode(RepeatMode.all);
+    expect(engine.currentSnapshot.repeatMode, RepeatMode.all);
+    expect(engine.currentSnapshot.nextTrack?.videoId, 't2');
+
+    engine.removeFromQueue(1);
+    expect(engine.currentSnapshot.queue.length, 2);
+    expect(engine.currentSnapshot.nextTrack?.videoId, 't3');
+
+    await engine.dispose();
+  });
+}
+
+class _AlwaysFailAudioRepo implements AudioSourceRepository {
+  @override
+  Future<AudioStreamInfo> resolveAudioStream(
+    String videoId, {
+    required bool requireIosCompatibleCodec,
+    AudioQuality quality = AudioQuality.highest,
+  }) async {
+    throw StateError('HTTP 403 Forbidden');
+  }
+
+  @override
+  Future<List<Track>> searchTracks(String query) async => const <Track>[];
+
+  @override
+  Future<List<Track>> fetchPlaylistTracks(String playlistUrlOrId) async =>
+      const <Track>[];
+
+  @override
+  Future<List<Track>> fetchRelatedTracks(String videoId) async =>
+      const <Track>[];
 }
