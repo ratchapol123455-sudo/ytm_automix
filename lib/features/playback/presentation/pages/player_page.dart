@@ -27,7 +27,7 @@ class PlayerPage extends ConsumerWidget {
     return LayoutBuilder(
       builder: (context, constraints) {
         final isCompact = constraints.maxHeight < 620;
-        final artSize = isCompact ? 140.0 : 240.0;
+        final artSize = isCompact ? 120.0 : 240.0;
         return SingleChildScrollView(
           padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
           child: ConstrainedBox(
@@ -63,7 +63,7 @@ class PlayerPage extends ConsumerWidget {
                     ),
             ),
           ),
-          const SizedBox(height: 18),
+          SizedBox(height: isCompact ? 8 : 18),
           Row(
             children: <Widget>[
               Expanded(
@@ -122,7 +122,7 @@ class PlayerPage extends ConsumerWidget {
                 style: const TextStyle(color: Color(0xFFFF6B6B), fontSize: 12),
               ),
             ),
-          const SizedBox(height: 14),
+          SizedBox(height: isCompact ? 6 : 14),
           CueSeekbar(
             position: snap.position,
             duration: snap.duration,
@@ -130,7 +130,7 @@ class PlayerPage extends ConsumerWidget {
             outroTrigger: snap.outroTriggerPoint,
             onSeek: engine.seek,
           ),
-          const SizedBox(height: 12),
+          SizedBox(height: isCompact ? 6 : 12),
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceEvenly,
             children: <Widget>[
